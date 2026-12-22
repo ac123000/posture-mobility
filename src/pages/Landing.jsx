@@ -85,7 +85,7 @@ export default function Landing() {
             </ActionButton>
             {isReturning && (
               <Link to="/progress" className="mt-2 block">
-                <ActionButton variant="ghost">See my progress</ActionButton>
+                <ActionButton variant="ghost">Open my journal</ActionButton>
               </Link>
             )}
             {confirmDelete ? (
