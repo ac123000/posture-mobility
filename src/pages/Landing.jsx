@@ -137,6 +137,11 @@ export default function Landing() {
           </>
         )}
       </motion.section>
+      <p className="mt-6 text-center">
+        <Link to="/evals" className="text-[11px] font-semibold text-brand-slate/60 underline underline-offset-4">
+          Developer: run agent evals
+        </Link>
+      </p>
 
       <HardwareSection />
     </Shell>
