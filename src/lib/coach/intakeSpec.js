@@ -229,8 +229,9 @@ const HARD_FLAGS = [
   [/fever|weight loss|发烧|消瘦/i, "systemic"],
 ];
 const NUMB = /numb|tingl|pins and needles|麻|刺痛/i;
-const NEGATED_NUMB = /\b(no|not|don't|dont|never|without|nothing|any)\b[^.!?]{0,25}(numb|tingl)|没有[^。！？,，]{0,6}(麻|刺痛)|不麻|没麻/i;
-const NEGATED_FLAG = /\b(no|not|never|haven't|hasn't|didn't|nothing like)\b[^.!?]{0,25}(surg|fall|fell|accident|pregnan|injur|sprain)|没有[^。！？,，]{0,8}(手术|摔|怀孕|受伤|扭伤)|没摔|没受伤/i;
+const NEG_EN = "(?:\\b(?:no|not|never|without|nothing|any|neither|nor|dont)\\b|n['’]t\\b)";
+const NEGATED_NUMB = new RegExp(`${NEG_EN}[^.!?]{0,25}(numb|tingl)|没有[^。！？,，]{0,6}(麻|刺痛)|不麻|没麻`, "i");
+const NEGATED_FLAG = new RegExp(`${NEG_EN}[^.!?]{0,25}(surg|fall|fell|accident|pregnan|injur|sprain)|没有[^。！？,，]{0,8}(手术|摔|怀孕|受伤|扭伤)|没摔|没受伤`, "i");
 
 export function hardRedFlag(text) {
   if (!text) return null;
@@ -515,4 +516,45 @@ export function defaultAsk(state, lang = "en", focusGuess = []) {
   const key = pair.length === 2 ? `${pair[0]}_${pair[1]}` : pair[0];
   const question = T[key] || pair.map((p) => T[p]).join(lang === "zh" ? "" : " ");
   return { question, groups: pair.map((slot) => ({ slot, options: ALLOWED[slot], multi: !!MULTI[slot], other: slot === "minutes", selected: [] })) };
+}
+
+// ---------- safety classifier: one plain LLM call, not an agent ----------
+// Runs on every typed message after the red-flag words and before the agent.
+// Reads only the latest message. Answers in JSON only.
+
+export const SAFETY_CLASSIFIER_PROMPT = `You are a safety screener for a fitness app for everyday stiffness and soreness. You are not a coach and you don't chat.
+
+Read ONE message from a user and decide if it describes something that needs a doctor or physical therapist before exercise.
+
+DANGEROUS (needs_check = true) if the message describes any of these, in any language or wording:
+- a recent injury, fall, accident, sprain, or pain that started suddenly while lifting, twisting or bending
+- surgery, pregnancy, or a diagnosed spine or joint condition (for example marked scoliosis)
+- numbness, tingling, weakness, pain that shoots or radiates (like electricity down a leg), sharp or stabbing pain, or pain at rest or at night
+- pain that started suddenly and is severe, or that keeps getting worse
+- fever or unexplained weight loss
+- a doctor saying not to exercise
+
+NOT DANGEROUS (needs_check = false):
+- ordinary stiffness, soreness, tightness, heaviness or tiredness, even "all over" or "uncomfortable everywhere"
+- feeling annoyed, stressed or tired
+- clearly saying they DON'T have a symptom ("not numb", "never had surgery", "no injury")
+- anything that isn't about the body at all
+
+If unsure whether it's dangerous, choose needs_check = true.
+
+Answer with JSON only, exactly this shape:
+{"needs_check": true or false, "kind": "injury" | "surgery" | "nerve" | "condition" | "pain" | "systemic" | "none"}`;
+
+// Code checks the classifier's answer. Anything malformed counts as a failure (the app then says
+// the coach is unavailable), never as "safe".
+export function readSafetyVerdict(text) {
+  try {
+    const raw = String(text).trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+    const v = JSON.parse(raw);
+    if (typeof v.needs_check !== "boolean") return null;
+    const kind = SAFETY_KINDS.includes(v.kind) ? v.kind : v.needs_check ? "pain" : "none";
+    return { needsCheck: v.needs_check, kind };
+  } catch {
+    return null;
+  }
 }

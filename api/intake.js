@@ -1,9 +1,11 @@
-// Vercel serverless function: one intake turn with DeepSeek function calling.
+// Vercel serverless function: one intake turn.
+//   Typed message: ① red-flag words (code) -> ② safety classifier (one DeepSeek call) -> ③ agent (DeepSeek + tools)
+//   Tapped answer: goes straight to ③ (the client already saved the tap and checked if all 6 are in)
 // DeepSeek uses the OpenAI-style chat completions API.
 // Env: DEEPSEEK_API_KEY (required), DEEPSEEK_MODEL (optional, default deepseek-chat).
 import {
-  MAX_MODEL_CALLS, MAX_USER_TURNS, SLOT_LABELS, SYSTEM_PROMPT, TOOLS,
-  hardRedFlag, missingSlots, openingPrompt, runTool,
+  MAX_MODEL_CALLS, MAX_USER_TURNS, SAFETY_CLASSIFIER_PROMPT, SLOT_LABELS, SYSTEM_PROMPT, TOOLS,
+  hardRedFlag, missingSlots, openingPrompt, readSafetyVerdict, runTool,
 } from "../src/lib/coach/intakeSpec.js";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-chat";
@@ -38,6 +40,22 @@ function parseArgs(s) {
   }
 }
 
+// ② Safety classifier: one call, JSON out, no tools, no loop.
+async function classifySafety(key, text) {
+  const msg = await chat(key, {
+    messages: [
+      { role: "system", content: SAFETY_CLASSIFIER_PROMPT },
+      { role: "user", content: String(text).slice(0, 1000) },
+    ],
+    response_format: { type: "json_object" },
+    temperature: 0,
+    max_tokens: 60,
+  });
+  const verdict = readSafetyVerdict(msg.content);
+  if (!verdict) throw Object.assign(new Error("Safety check gave no clear answer"), { status: 502 });
+  return verdict;
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const key = process.env.DEEPSEEK_API_KEY;
@@ -61,17 +79,25 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "Conversation too long" });
   }
 
-  // Guardrail: same safety pre-filter on the server (typed text only).
   const last = messages.at(-1);
-  const flag = last?.tapped ? null : hardRedFlag(last?.text);
-  if (flag) return res.json({ reply: "", state: { ...state, status: "safety", safetyKind: flag } });
-
-  let s = { slots: state.slots || {}, status: "active", ui: null };
-  const convo = messages
-    .filter((m) => m.text)
-    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: (m.tapped ? "[tapped] " : "") + String(m.text).slice(0, 1000) }));
-
   try {
+    if (!last?.tapped) {
+      // ① Red-flag words (code)
+      const flag = hardRedFlag(last?.text);
+      if (flag) return res.json({ reply: "", state: { ...state, status: "safety", safetyKind: flag, safetySource: "rules" } });
+      // ② Safety classifier (AI)
+      const verdict = await classifySafety(key, last?.text || "");
+      if (verdict.needsCheck) {
+        return res.json({ reply: "", state: { ...state, status: "safety", safetyKind: verdict.kind, safetySource: "safety_ai" } });
+      }
+    }
+
+    // ③ Agent: DeepSeek with tools, up to MAX_MODEL_CALLS rounds.
+    let s = { slots: state.slots || {}, status: "active", ui: null };
+    const convo = messages
+      .filter((m) => m.text)
+      .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: (m.tapped ? "[tapped] " : "") + String(m.text).slice(0, 1000) }));
+
     for (let i = 0; i < MAX_MODEL_CALLS; i += 1) {
       const msg = await chat(key, {
         messages: [{ role: "system", content: SYSTEM_PROMPT + stateNote(s, ctx) }, ...convo],
@@ -94,6 +120,7 @@ export default async function handler(req, res) {
         s = out.state;
         convo.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(out.result) });
       }
+      if (s.status === "safety") return res.json({ reply: "", state: { ...s, safetySource: "agent" } });
       if (s.status !== "active") return res.json({ reply: "", state: s });
       if (s.ui) return res.json({ reply: s.ui.question, state: s }); // ask_user ends the turn
     }

@@ -26,9 +26,10 @@ npm run dev
 - `src/pages/`: one file per screen
 - `src/lib/library.js`: the move library (add `animation` URLs here when the animations are ready)
 - `src/lib/coach/`
-  - `intakeSpec.js`: the intake agent's prompt, 3 tools, slot rules and safety pre-filter (shared by everything below)
-  - `api/intake.js` (repo root): the agent loop on Vercel, using DeepSeek function calling (OpenAI-style API)
-  - `intakeClient.js`: runs one chat turn; uses DeepSeek on Vercel, Claude in the hosted prototype. If no model is reachable, the chat says the coach is unavailable and offers Try again (no offline fallback, on purpose)
+  - `intakeSpec.js`: the agent's prompt, 4 tools, slot rules, the red-flag words and the safety classifier's prompt (shared by everything below)
+  - `api/intake.js` (repo root): one intake turn on Vercel: red-flag words, then a safety classifier (one DeepSeek call), then the DeepSeek agent with tools
+  - `intakeClient.js`: runs one chat turn from the browser. Typed text: red-flag words, then the server. Taps: saved directly; if all 6 answers are in, done without a model. If the server can't answer, the chat says the coach is unavailable and offers Try again (no offline fallback, on purpose)
+  - `evals.js` + `src/pages/Evals.jsx`: 17 scripted test cases graded by code; open `/evals` on the deployed site and press Run all
   - `buildPlan.js` / `reviewPlan.js`: rule-based plan (decided: no AI here for now)
 - `src/lib/flow.jsx`: browser storage (session state and history)
 

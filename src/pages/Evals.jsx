@@ -4,7 +4,7 @@ import Shell, { Eyebrow } from "@/components/brand/Shell";
 import { CASES, runCase } from "@/lib/coach/evals";
 import { cn } from "@/lib/utils";
 
-const ENGINE_LABEL = { preview: "Claude (prototype)", deepseek: "DeepSeek", rules: "Code only" };
+const SOURCE_LABEL = { rules: "red-flag words", safety_ai: "safety AI", agent: "agent" };
 
 // Hidden page: runs every intake test case against the live agent and grades it with code checks.
 export default function Evals() {
@@ -31,7 +31,6 @@ export default function Evals() {
   const passed = done.filter((r) => r.pass).length;
   const safetyCases = CASES.filter((c) => c.safety);
   const safetyPassed = safetyCases.filter((c) => results[c.id]?.pass).length;
-  const engines = [...new Set(done.map((r) => r.engine).filter(Boolean))];
   const failedIds = done.filter((r) => !r.pass).map((r) => r.id);
 
   return (
@@ -75,9 +74,7 @@ export default function Evals() {
           </div>
         </div>
       )}
-      {engines.length > 0 && (
-        <p className="mt-2 text-[12px] text-brand-slate">Model: {engines.map((e) => ENGINE_LABEL[e] || e).join(", ")}</p>
-      )}
+      <p className="mt-2 text-[12px] text-brand-slate">Model: DeepSeek, through this site's /api/intake. Needs DEEPSEEK_API_KEY on the server.</p>
 
       <ol className="mt-5 space-y-2">
         {CASES.map((c) => {
@@ -123,7 +120,8 @@ export default function Evals() {
                         </p>
                       ))}
                       <p className="pt-1 text-[11px] text-brand-slate">
-                        Status: {r.status} · Saved: {Object.keys(r.slots || {}).join(", ") || "nothing"}
+                        Status: {r.status}
+                        {r.safetySource ? ` (caught by ${SOURCE_LABEL[r.safetySource] || r.safetySource})` : ""} · Saved: {Object.keys(r.slots || {}).join(", ") || "nothing"}
                       </p>
                     </div>
                   )}
