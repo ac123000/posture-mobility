@@ -1,6 +1,6 @@
 // Runs one intake turn. Picks where the model runs:
 //   1. hosted prototype  -> Claude via the page's "sample" capability
-//   2. Vercel deployment -> Gemini via /api/intake
+//   2. Vercel deployment -> DeepSeek via /api/intake
 //   3. neither reachable -> offline keyword fallback (intakeStub.js)
 // Code-side guardrails run here no matter which one answers.
 import {
@@ -58,7 +58,7 @@ async function serverTurn({ messages, state, ctx }) {
   });
   if (!res.ok) throw Object.assign(new Error("server"), { status: res.status });
   const data = await res.json();
-  return { ...data, engine: "gemini" };
+  return { ...data, engine: "deepseek" };
 }
 
 /**

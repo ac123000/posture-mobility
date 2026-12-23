@@ -16,8 +16,8 @@ npm run dev
 1. Create a new GitHub repository and upload this folder (everything except `node_modules` and `dist`).
 2. In Vercel: **Add New → Project**, pick the repository. Vercel detects Vite; keep the defaults (build `npm run build`, output `dist`).
 3. In Vercel → Settings → Environment Variables:
-   - `GEMINI_API_KEY` (needed for the AI chat): create one free at Google AI Studio. Before real users try it, turn on billing for that Google Cloud project so their messages are handled under the paid terms and not used for training; the free quota still applies.
-   - `GEMINI_MODEL` (optional): defaults to `gemini-2.5-flash`. Change it if Google renames or retires the model.
+   - `DEEPSEEK_API_KEY` (needed for the AI chat): create one at platform.deepseek.com. Note: DeepSeek processes and stores API data in China and its policy says it is not designed for sensitive personal data, so use it for testing only and switch providers before real users.
+   - `DEEPSEEK_MODEL` (optional): defaults to `deepseek-chat`.
    - `VITE_ACCESS_FORM_ENDPOINT`: where equipment access requests go (for example a free Formspree form, which emails you). Without it, the form shows the thank-you message but sends nothing.
    - `VITE_HARDWARE_CODE`: the code that unlocks the equipment preview (default `HW-PREVIEW`). This is a showcase gate only; send truly confidential material after the NDA is signed.
 
@@ -27,9 +27,9 @@ npm run dev
 - `src/lib/library.js`: the move library (add `animation` URLs here when the animations are ready)
 - `src/lib/coach/`
   - `intakeSpec.js`: the intake agent's prompt, 3 tools, slot rules and safety pre-filter (shared by everything below)
-  - `api/intake.js` (repo root): the agent loop on Vercel, using Gemini function calling
-  - `intakeClient.js`: runs one chat turn; uses Gemini on Vercel, Claude in the hosted prototype, and `intakeStub.js` (keyword rules) if no model is reachable
+  - `api/intake.js` (repo root): the agent loop on Vercel, using DeepSeek function calling (OpenAI-style API)
+  - `intakeClient.js`: runs one chat turn; uses DeepSeek on Vercel, Claude in the hosted prototype, and `intakeStub.js` (keyword rules) if no model is reachable
   - `buildPlan.js` / `reviewPlan.js`: rule-based plan (decided: no AI here for now)
 - `src/lib/flow.jsx`: browser storage (session state and history)
 
-Without `GEMINI_API_KEY` the chat still works, using the keyword fallback.
+Without `DEEPSEEK_API_KEY` the chat still works, using the keyword fallback.

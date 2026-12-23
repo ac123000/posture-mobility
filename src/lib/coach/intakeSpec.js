@@ -1,6 +1,6 @@
 // ============================================================================
 // Intake agent: one shared definition (prompt, tools, rules).
-// Used by the Vercel API route (Gemini), the hosted prototype, and the offline
+// Used by the Vercel API route (DeepSeek), the hosted prototype, and the offline
 // fallback. See "Intake Agent 设计文档" for the design behind every rule here.
 //
 // Split of control:
@@ -110,7 +110,7 @@ RULES
 - Write only the message to the user, no labels, notes or JSON.
 - When feeling text describes something specific, check it against the trigger_safety list first; if it doesn't match, just save it.`;
 
-// Tool definitions in JSON Schema (Claude style). toGeminiSchema() converts them.
+// Tool definitions in JSON Schema. DeepSeek, Claude and OpenAI-style APIs all take this format.
 export const TOOLS = [
   {
     name: "get_history",
@@ -169,18 +169,6 @@ export const TOOLS = [
   },
 ];
 
-export function toGeminiSchema(schema) {
-  if (!schema || typeof schema !== "object") return schema;
-  const out = {};
-  for (const [k, v] of Object.entries(schema)) {
-    if (k === "type") out.type = String(v).toUpperCase();
-    else if (k === "properties") out.properties = Object.fromEntries(Object.entries(v).map(([pk, pv]) => [pk, toGeminiSchema(pv)]));
-    else if (k === "items") out.items = toGeminiSchema(v);
-    else out[k] = v;
-  }
-  if (out.type === "OBJECT" && out.properties && !Object.keys(out.properties).length) delete out.properties;
-  return out;
-}
 
 // ---------- fixed texts (code owns these, not the model) ----------
 

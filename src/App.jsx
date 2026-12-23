@@ -8,6 +8,7 @@ import Plan from "./pages/Plan";
 import Session from "./pages/Session";
 import Checkin from "./pages/Checkin";
 import Progress from "./pages/Progress";
+import Evals from "./pages/Evals";
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/session" element={<Session />} />
         <Route path="/checkin" element={<Checkin />} />
         <Route path="/progress" element={<Progress />} />
+        <Route path="/evals" element={<Evals />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

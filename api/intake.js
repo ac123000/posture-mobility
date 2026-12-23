@@ -1,89 +1,104 @@
-// Vercel serverless function: one intake turn with Gemini function calling.
-// Env: GEMINI_API_KEY (required), GEMINI_MODEL (optional).
+// Vercel serverless function: one intake turn with DeepSeek function calling.
+// DeepSeek uses the OpenAI-style chat completions API.
+// Env: DEEPSEEK_API_KEY (required), DEEPSEEK_MODEL (optional, default deepseek-chat).
 import {
   MAX_MODEL_CALLS, MAX_USER_TURNS, SLOT_LABELS, SYSTEM_PROMPT, TOOLS,
-  hardRedFlag, missingSlots, openingPrompt, runTool, toGeminiSchema,
+  hardRedFlag, missingSlots, openingPrompt, runTool,
 } from "../src/lib/coach/intakeSpec.js";
 
-const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const URL = (key) => `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`;
+const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-chat";
+const ENDPOINT = "https://api.deepseek.com/chat/completions";
 
-const declarations = TOOLS.map((t) => ({ name: t.name, description: t.description, parameters: toGeminiSchema(t.input_schema) }));
+const tools = TOOLS.map((t) => ({
+  type: "function",
+  function: { name: t.name, description: t.description, parameters: t.input_schema },
+}));
 
 function stateNote(state, ctx) {
   const missing = missingSlots(state.slots);
   return `\n\nAPP STATE\nRETURNING USER: ${ctx?.profile?.focus ? "yes (the app recapped last time and asked same/changed with buttons)" : "no"}\nSAVED SO FAR: ${JSON.stringify(state.slots)}\nSTILL MISSING: ${missing.map((m) => SLOT_LABELS[m]).join("; ") || "nothing"}`;
 }
 
+async function chat(key, body) {
+  const r = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model: MODEL, ...body }),
+  });
+  if (!r.ok) throw Object.assign(new Error(`DeepSeek error ${r.status}`), { status: r.status });
+  const data = await r.json();
+  return data.choices?.[0]?.message || {};
+}
+
+function parseArgs(s) {
+  try {
+    return typeof s === "string" ? JSON.parse(s || "{}") : s || {};
+  } catch {
+    return null;
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return res.status(503).json({ error: "GEMINI_API_KEY is not set" });
+  const key = process.env.DEEPSEEK_API_KEY;
+  if (!key) return res.status(503).json({ error: "DEEPSEEK_API_KEY is not set" });
 
   const { messages = [], state = { slots: {}, status: "active" }, ctx = {}, mode } = req.body || {};
 
   if (mode === "opening") {
-    const r = await fetch(URL(key), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: openingPrompt(ctx.profile, (ctx.history || []).slice(-5)) }] }],
-        generationConfig: { temperature: 0.5, maxOutputTokens: 200 },
-      }),
-    });
-    if (!r.ok) return res.status(502).json({ error: `Gemini error ${r.status}` });
-    const data = await r.json();
-    const reply = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
-    return res.json({ reply });
+    try {
+      const msg = await chat(key, {
+        messages: [{ role: "user", content: openingPrompt(ctx.profile, (ctx.history || []).slice(-5)) }],
+        temperature: 0.5,
+        max_tokens: 200,
+      });
+      return res.json({ reply: (msg.content || "").trim() });
+    } catch (e) {
+      return res.status(502).json({ error: e.message });
+    }
   }
   if (!Array.isArray(messages) || messages.filter((m) => m.role === "user").length > MAX_USER_TURNS) {
     return res.status(400).json({ error: "Conversation too long" });
   }
 
-  // Guardrail: same safety pre-filter on the server.
-  const flag = hardRedFlag(messages.at(-1)?.text);
+  // Guardrail: same safety pre-filter on the server (typed text only).
+  const last = messages.at(-1);
+  const flag = last?.tapped ? null : hardRedFlag(last?.text);
   if (flag) return res.json({ reply: "", state: { ...state, status: "safety", safetyKind: flag } });
 
   let s = { slots: state.slots || {}, status: "active", ui: null };
-  const contents = messages
+  const convo = messages
     .filter((m) => m.text)
-    .map((m) => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: (m.tapped ? "[tapped] " : "") + String(m.text).slice(0, 1000) }] }));
+    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: (m.tapped ? "[tapped] " : "") + String(m.text).slice(0, 1000) }));
 
   try {
     for (let i = 0; i < MAX_MODEL_CALLS; i += 1) {
-      const r = await fetch(URL(key), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT + stateNote(s, ctx) }] },
-          contents,
-          tools: [{ functionDeclarations: declarations }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 400 },
-        }),
+      const msg = await chat(key, {
+        messages: [{ role: "system", content: SYSTEM_PROMPT + stateNote(s, ctx) }, ...convo],
+        tools,
+        temperature: 0.4,
+        max_tokens: 400,
       });
-      if (!r.ok) return res.status(502).json({ error: `Gemini error ${r.status}` });
-      const data = await r.json();
-      const parts = data.candidates?.[0]?.content?.parts || [];
-      const calls = parts.filter((p) => p.functionCall);
-
+      const calls = msg.tool_calls || [];
       if (!calls.length) {
-        const reply = parts.map((p) => p.text || "").join("").trim();
+        const reply = (msg.content || "").trim();
         return res.json({ reply: s.ui ? s.ui.question : reply, state: s });
       }
 
-      contents.push({ role: "model", parts });
-      const responses = [];
-      for (const p of calls) {
-        const out = runTool(p.functionCall.name, p.functionCall.args || {}, s, ctx);
+      convo.push({ role: "assistant", content: msg.content || "", tool_calls: calls });
+      for (const c of calls) {
+        const args = parseArgs(c.function?.arguments);
+        const out = args
+          ? runTool(c.function?.name, args, s, ctx)
+          : { result: { error: "Arguments were not valid JSON. Try again." }, state: s };
         s = out.state;
-        responses.push({ functionResponse: { name: p.functionCall.name, response: out.result } });
+        convo.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(out.result) });
       }
       if (s.status !== "active") return res.json({ reply: "", state: s });
       if (s.ui) return res.json({ reply: s.ui.question, state: s }); // ask_user ends the turn
-      contents.push({ role: "user", parts: responses });
     }
     return res.json({ reply: "", state: s });
   } catch (e) {
-    return res.status(500).json({ error: "Intake failed" });
+    return res.status(e.status ? 502 : 500).json({ error: e.status ? e.message : "Intake failed" });
   }
 }
