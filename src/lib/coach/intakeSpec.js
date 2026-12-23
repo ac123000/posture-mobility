@@ -1,7 +1,7 @@
 // ============================================================================
 // Intake agent: one shared definition (prompt, tools, rules).
-// Used by the Vercel API route (DeepSeek), the hosted prototype, and the offline
-// fallback. See "Intake Agent 设计文档" for the design behind every rule here.
+// Used by the Vercel API route (DeepSeek) and the hosted prototype.
+// See "Intake Agent 设计文档" for the design behind every rule here.
 //
 // Split of control:
 //   model -> understands the user, decides what to ask, decides which tool to call
@@ -482,7 +482,7 @@ export function applyPicks(state, ui, picks, ctx, lang = "en") {
   return { state: { ...state, slots, ui: null }, text: said.join(lang === "zh" ? "，" : ", ") };
 }
 
-// Code-written question for what's missing, used when no model answers (offline) or the model wrote nothing.
+// Code-written question for what's missing, used when the model wrote nothing.
 const ASK_TEXT = {
   en: {
     feeling: "How does your body feel today? Tell me in your own words.",

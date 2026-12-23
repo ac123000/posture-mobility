@@ -28,8 +28,8 @@ npm run dev
 - `src/lib/coach/`
   - `intakeSpec.js`: the intake agent's prompt, 3 tools, slot rules and safety pre-filter (shared by everything below)
   - `api/intake.js` (repo root): the agent loop on Vercel, using DeepSeek function calling (OpenAI-style API)
-  - `intakeClient.js`: runs one chat turn; uses DeepSeek on Vercel, Claude in the hosted prototype, and `intakeStub.js` (keyword rules) if no model is reachable
+  - `intakeClient.js`: runs one chat turn; uses DeepSeek on Vercel, Claude in the hosted prototype. If no model is reachable, the chat says the coach is unavailable and offers Try again (no offline fallback, on purpose)
   - `buildPlan.js` / `reviewPlan.js`: rule-based plan (decided: no AI here for now)
 - `src/lib/flow.jsx`: browser storage (session state and history)
 
-Without `DEEPSEEK_API_KEY` the chat still works, using the keyword fallback.
+Without `DEEPSEEK_API_KEY` the chat shows "the coach isn't available right now".

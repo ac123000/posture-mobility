@@ -4,7 +4,7 @@ import Shell, { Eyebrow } from "@/components/brand/Shell";
 import { CASES, runCase } from "@/lib/coach/evals";
 import { cn } from "@/lib/utils";
 
-const ENGINE_LABEL = { preview: "Claude (prototype)", deepseek: "DeepSeek", offline: "Offline rules (no model)", rules: "Code only" };
+const ENGINE_LABEL = { preview: "Claude (prototype)", deepseek: "DeepSeek", rules: "Code only" };
 
 // Hidden page: runs every intake test case against the live agent and grades it with code checks.
 export default function Evals() {

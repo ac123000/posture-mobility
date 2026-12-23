@@ -1,13 +1,13 @@
 // Runs one intake turn. Picks where the model runs:
 //   1. hosted prototype  -> Claude via the page's "sample" capability
 //   2. Vercel deployment -> DeepSeek via /api/intake
-//   3. neither reachable -> offline keyword fallback (intakeStub.js)
+//   3. neither reachable -> throws CoachUnavailable; the page says "try again later".
+//      There is no offline fallback on purpose: without a model, safety can't be judged well.
 // Code-side guardrails run here no matter which one answers.
 import {
   CLOSING_DONE, MAX_MODEL_CALLS, SAFETY_MESSAGE, SLOT_LABELS, SYSTEM_PROMPT, TOOLS,
   chatLanguage, defaultAsk, hardRedFlag, missingSlots, openingLine, openingPrompt, runTool, transcript,
 } from "./intakeSpec";
-import { stubTurn } from "./intakeStub";
 
 let samplePromise = null;
 function getSample() {
@@ -94,7 +94,7 @@ export async function runIntakeTurn({ messages, state, ctx }) {
       out = null;
     }
   }
-  if (!out) out = { ...(await stubTurn({ messages, state, ctx, lang })), engine: "offline" };
+  if (!out) throw Object.assign(new Error("The coach isn't available right now."), { code: "coach_unavailable" });
 
   // Guardrail 2: code decides the ending and owns the fixed texts.
   if (out.state.status === "safety") return { ...out, state: { ...out.state, ui: null }, reply: SAFETY_MESSAGE };

@@ -19,6 +19,7 @@ export default function Chat() {
   const [draft, setDraft] = useState("");
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState(false);
+  const retry = useRef(null); // re-sends the last message or tap after "coach unavailable"
   const scroller = useRef(null);
   const input = useRef(null);
 
@@ -75,16 +76,17 @@ export default function Chat() {
     }
   };
 
-  const send = () => {
-    const text = draft.trim();
+  const send = (again) => {
+    const text = (typeof again === "string" ? again : draft).trim();
     if (!text || typing || agent.status !== "active") return;
     const before = agent;
     const prev = messages;
     setDraft("");
+    retry.current = () => send(text);
     runTurn([...messages, { role: "user", text }], { ...agent, ui: null }, () => {
       setMessages(prev);
       setAgent(before);
-      setDraft(text);
+      setDraft("");
     });
   };
 
@@ -94,6 +96,7 @@ export default function Chat() {
     const prev = messages;
     const { state, text } = applyPicks(agent, agent.ui, picks, ctx, lang);
     if (!text) return;
+    retry.current = () => tap(picks);
     runTurn([...messages, { role: "user", text, tapped: true }], state, () => {
       setMessages(prev);
       setAgent(before);
@@ -193,7 +196,22 @@ export default function Chat() {
               </button>
             </form>
           )}
-          {error && <p className="mt-2 text-[12px] font-semibold text-[#A3471F]">The coach didn't answer. Please send that again.</p>}
+          {error && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-brand-coral/15 px-3 py-2">
+              <p className="text-[12px] font-semibold text-[#7A3416]">
+                Sorry, the coach isn't available right now. Please try again in a few minutes.
+              </p>
+              {retry.current && (
+                <button
+                  type="button"
+                  onClick={() => retry.current?.()}
+                  className="shrink-0 rounded-full bg-brand-ink px-3 py-1 text-[12px] font-bold text-brand-cream"
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       <p className="mt-2.5 text-center text-[11px] text-brand-slate/70">Saved in this browser only.</p>
