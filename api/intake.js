@@ -57,6 +57,18 @@ async function classifySafety(key, text) {
 }
 
 export default async function handler(req, res) {
+  // GET = health check: says whether the key is visible to this deployment. Never shows the key itself.
+  if (req.method === "GET") {
+    const k = process.env.DEEPSEEK_API_KEY;
+    return res.json({
+      key_set: !!k,
+      key_length: k ? k.length : 0,
+      key_looks_right: !!k && k.trim().startsWith("sk-") && k === k.trim(),
+      deepseek_vars_seen: Object.keys(process.env).filter((n) => /deepseek/i.test(n)),
+      environment: process.env.VERCEL_ENV || null,
+      commit: (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) || null,
+    });
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key) return res.status(503).json({ error: "DEEPSEEK_API_KEY is not set" });
