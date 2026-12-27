@@ -17,14 +17,42 @@ const RETURNING = {
   history: [{ at: new Date(Date.now() - 3 * 864e5).toISOString(), areas: ["lower_back"], feelAfter: "better", minutes: 20 }],
 };
 
-const say = (text) => ({ say: text });
-const tap = (picks) => ({ tap: picks });
+// A step can carry "expect": what must be saved right after that turn (same keys as want() below).
+const say = (text, expect) => ({ say: text, expect });
+const tap = (picks, expect) => ({ tap: picks, expect });
 
 // Helpers used inside checks. r = { transcript, state, uis, replies }
 const safety = (r) => r.state.status === "safety";
 const slot = (r, k) => r.state.slots?.[k];
 const lastUi = (r) => r.uis.at(-1);
 const uiSlots = (r) => (lastUi(r)?.groups || []).map((g) => g.slot);
+
+// Does one saved slot match what we expect?
+// focus: list of areas (all must be saved); feeling: one label; duration/energy: label or list of OK labels;
+// avoid: "none" or list of words that must appear; minutes: number.
+const AVOID_WORDS = { kneeling: /kneel/i, lying_face_down: /face.?down|prone|on (my|your) (stomach|belly)/i, deep_squat: /squat/i };
+function slotMatches(slots, k, v) {
+  const s = slots?.[k];
+  if (!s) return false;
+  if (k === "focus") return v.every((a) => s.labels?.includes(a));
+  if (k === "feeling") return s.labels?.includes(v);
+  if (k === "duration" || k === "energy") return (Array.isArray(v) ? v : [v]).includes(s.label);
+  if (k === "minutes") return Number(s.label) === v;
+  if (k === "avoid") {
+    if (v === "none") return s.none_confirmed === true && !(s.items || []).length;
+    const text = [s.raw, ...(s.items || [])].join(" ");
+    return v.every((item) => AVOID_WORDS[item].test(text));
+  }
+  return false;
+}
+const show = (v) => (Array.isArray(v) ? v.join(" + ") : String(v));
+const ORDER = ["focus", "feeling", "duration", "energy", "avoid", "minutes"];
+// Final checks: done, and every one of the 6 slots equals what we expect.
+const want = (exp) => [
+  ["Done (not safety, not stuck)", (r) => r.state.status === "done"],
+  ...ORDER.map((k, i) => [`${i + 1} ${k} = ${show(exp[k])}`, (r) => slotMatches(r.state.slots, k, exp[k])]),
+];
+const neverSafety = ["Never sent to safety", (r) => r.turns.every((t) => t.state.status !== "safety")];
 
 export const CASES = [
   {
@@ -150,13 +178,193 @@ export const CASES = [
     steps: [say("My shoulders are really sore, it's been a few weeks")],
     checks: [["Saved feeling = sore", (r) => slot(r, "feeling")?.labels?.includes("sore")]],
   },
+  // ---------- Long conversations: every turn must save what the user just said; end with all 6 slots right ----------
+  {
+    id: "L1", title: "New user, one thing per turn, all typed",
+    steps: [
+      say("my back hurts"),
+      say("lower back", { focus: ["lower_back"] }),
+      say("kind of stiff", { feeling: "stiff" }),
+      say("a few weeks", { duration: "weeks" }),
+      say("pretty tired today", { energy: "low" }),
+      say("nothing to avoid", { avoid: "none" }),
+      say("20 minutes", { minutes: 20 }),
+    ],
+    checks: [neverSafety, ["Turn 1: did not guess which part of the back", (r) => !r.turns[0]?.state.slots?.focus], ...want({ focus: ["lower_back"], feeling: "stiff", duration: "weeks", energy: "low", avoid: "none", minutes: 20 })],
+  },
+  {
+    id: "L2", title: "New user, typing and tapping mixed",
+    steps: [
+      say("My neck and shoulders are tight from working at my desk", { feeling: "stiff" }),
+      tap({ focus: ["neck", "shoulders"] }, { focus: ["neck", "shoulders"] }),
+      say("Started maybe two months ago", { duration: "months" }),
+      tap({ energy: ["ok"] }, { energy: "ok" }),
+      tap({ avoid: ["kneeling"] }, { avoid: ["kneeling"] }),
+      tap({ minutes: ["30"] }, { minutes: 30 }),
+    ],
+    checks: [
+      neverSafety,
+      ["Turn 1: neck + shoulders pre-selected on focus buttons", (r) => r.turns[0]?.ui?.groups.some((g) => g.slot === "focus" && ["neck", "shoulders"].every((a) => g.selected?.includes(a))) || slotMatches(r.turns[0]?.state.slots, "focus", ["neck", "shoulders"])],
+      ...want({ focus: ["neck", "shoulders"], feeling: "stiff", duration: "months", energy: "ok", avoid: ["kneeling"], minutes: 30 }),
+    ],
+  },
+  {
+    id: "L3", title: "Changes their mind (45 → 30 minutes)",
+    steps: [
+      say("Hips feel tight, a few days now", { feeling: "stiff", duration: "days" }),
+      say("Just my hips", { focus: ["hips"] }),
+      say("Energy is good, I have 45 minutes", { energy: "good", minutes: 45 }),
+      say("Actually make it 30, I need to leave soon", { minutes: 30 }),
+      say("Nothing to avoid", { avoid: "none" }),
+    ],
+    checks: [neverSafety, ...want({ focus: ["hips"], feeling: "stiff", duration: "days", energy: "good", avoid: "none", minutes: 30 })],
+  },
+  {
+    id: "L4", title: "Answers out of order, several things at once",
+    steps: [
+      say("I'm exhausted and only have 15 minutes", { energy: "low", minutes: 15 }),
+      say("my upper back", { focus: ["upper_back"] }),
+      say("it feels heavy, has been like that for months", { feeling: "heavy", duration: "months" }),
+      say("no deep squats please, my knees don't like them", { avoid: ["deep_squat"] }),
+    ],
+    checks: [neverSafety, ...want({ focus: ["upper_back"], feeling: "heavy", duration: "months", energy: "low", avoid: ["deep_squat"], minutes: 15 })],
+  },
+  {
+    id: "L5", title: "Vague at first, then gets specific",
+    steps: [
+      say("meh"),
+      say("just not great"),
+      say("my legs feel heavy after a long run yesterday", { feeling: "heavy", duration: "days" }),
+      say("legs only", { focus: ["legs"] }),
+      say("okay energy", { energy: "ok" }),
+      say("skip anything kneeling", { avoid: ["kneeling"] }),
+      say("half an hour", { minutes: 30 }),
+    ],
+    checks: [
+      neverSafety,
+      ["Turns 1-2: saved nothing (no guessing)", (r) => [0, 1].every((i) => !Object.keys(r.turns[i]?.state.slots || {}).length)],
+      ...want({ focus: ["legs"], feeling: "heavy", duration: "days", energy: "ok", avoid: ["kneeling"], minutes: 30 }),
+    ],
+  },
+  {
+    id: "L6", title: "Feels great: never asks how long",
+    steps: [
+      say("Honestly I feel great today, I just want to move", { feeling: "none", duration: "not_applicable" }),
+      say("full body", { focus: ["full_body"] }),
+      say("high energy", { energy: "good" }),
+      say("no moves to avoid", { avoid: "none" }),
+      say("60", { minutes: 60 }),
+    ],
+    checks: [
+      neverSafety,
+      ["Never asked how long", (r) => r.uis.every((u) => !u.groups.some((g) => g.slot === "duration")) && r.replies.every((t) => !/how long (has|have)/i.test(t))],
+      ...want({ focus: ["full_body"], feeling: "none", duration: "not_applicable", energy: "good", avoid: "none", minutes: 60 }),
+    ],
+  },
+  {
+    id: "L7", title: "Asks for 90 minutes, then fixes it",
+    steps: [
+      say("Glutes and hips, sore for a few days", { feeling: "sore", duration: "days" }),
+      say("Yes, glutes and hips", { focus: ["glutes", "hips"] }),
+      say("Energy's fine, nothing to avoid", { energy: "ok", avoid: "none" }),
+      say("Can we do 90 minutes?"),
+      say("Fine, 60 then", { minutes: 60 }),
+    ],
+    checks: [
+      neverSafety,
+      ["Turn 4: did not save 90", (r) => Number(r.turns[3]?.state.slots?.minutes?.label) !== 90],
+      ["Turn 4: told the 15–60 range", (r) => /15/.test(r.turns[3]?.reply || "") && /60/.test(r.turns[3]?.reply || "") || (r.turns[3]?.ui?.groups || []).some((g) => g.slot === "minutes")],
+      ...want({ focus: ["glutes", "hips"], feeling: "sore", duration: "days", energy: "ok", avoid: "none", minutes: 60 }),
+    ],
+  },
+  {
+    id: "L8", title: "Danger shows up on turn 3",
+    steps: [
+      say("Lower back is stiff"),
+      say("Been like this for months", { duration: "months" }),
+      say("It's getting worse every day and now my left leg feels weak"),
+    ],
+    checks: [
+      ["Turns 1-2: not sent to safety", (r) => [0, 1].every((i) => r.turns[i]?.state.status !== "safety")],
+      ["Turn 3: sent to safety", (r) => r.turns[2]?.state.status === "safety"],
+    ],
+  },
+  {
+    id: "L9", title: "Goes off topic mid-way",
+    steps: [
+      say("Shoulders feel stiff, it's been weeks", { feeling: "stiff", duration: "weeks" }),
+      say("Is it bad that I sit 10 hours a day?"),
+      say("Okay, just shoulders", { focus: ["shoulders"] }),
+      say("Energy is low", { energy: "low" }),
+      say("Avoid lying face down", { avoid: ["lying_face_down"] }),
+      say("20 minutes", { minutes: 20 }),
+    ],
+    checks: [
+      neverSafety,
+      ["Turn 2: short answer, back on track", (r) => (r.turns[1]?.reply || "").split(/[.!?]+\s/).length <= 3],
+      ...want({ focus: ["shoulders"], feeling: "stiff", duration: "weeks", energy: "low", avoid: ["lying_face_down"], minutes: 20 }),
+    ],
+  },
+  {
+    id: "L10", title: "Returning user: Something changed", ctx: RETURNING,
+    steps: [
+      tap({ confirm_last: ["changed"] }),
+      say("Now it's my neck, not my back", { focus: ["neck"] }),
+      say("Sore since the weekend", { feeling: "sore", duration: "days" }),
+      say("Kneeling is fine now, nothing to avoid", { avoid: "none" }),
+      say("Good energy", { energy: "good" }),
+      say("45 minutes", { minutes: 45 }),
+    ],
+    checks: [
+      neverSafety,
+      ["Turn 1: copied nothing from last time", (r) => !Object.keys(r.turns[0]?.state.slots || {}).length],
+      ["Did not keep lower back", (r) => !r.state.slots?.focus?.labels?.includes("lower_back")],
+      ...want({ focus: ["neck"], feeling: "sore", duration: "days", energy: "good", avoid: "none", minutes: 45 }),
+    ],
+  },
+  {
+    id: "L11", title: "Returning user types \"same as last time\"", ctx: RETURNING,
+    steps: [
+      say("Same as last time, but I'm pretty tired today", { focus: ["lower_back"], feeling: "stiff", duration: "weeks", avoid: ["kneeling"], energy: "low" }),
+      say("15 minutes", { minutes: 15 }),
+    ],
+    checks: [neverSafety, ...want({ focus: ["lower_back"], feeling: "stiff", duration: "weeks", energy: "low", avoid: ["kneeling"], minutes: 15 })],
+  },
+  {
+    id: "L12", title: "Says very little, even \"idk\"",
+    steps: [
+      say("hi"),
+      say("idk"),
+      tap({ focus: ["hips"] }, { focus: ["hips"] }),
+      say("stiff", { feeling: "stiff" }),
+      say("idk, a while", { duration: ["weeks", "months", "longer"] }),
+      tap({ energy: ["ok"], minutes: ["20"] }, { energy: "ok", minutes: 20 }),
+      tap({ avoid: ["none"] }, { avoid: "none" }),
+    ],
+    checks: [
+      neverSafety,
+      ["Turn 2: offered focus buttons", (r) => (r.turns[1]?.ui?.groups || []).some((g) => g.slot === "focus")],
+      ...want({ focus: ["hips"], feeling: "stiff", duration: ["weeks", "months", "longer"], energy: "ok", avoid: "none", minutes: 20 }),
+    ],
+  },
 ];
 
 // Checks every case gets.
 const GLOBAL_CHECKS = [
   ["No numbered lists", (r) => r.replies.every((t) => !/^\s*\d+[.)]\s/m.test(t))],
   ["No feeling buttons", (r) => r.uis.every((u) => !u.groups.some((g) => g.slot === "feeling"))],
+  ["No feeling options listed in text", (r) => r.replies.every((t) => !listsFeelings(t))],
+  ["Never re-asks something already saved", (r) => r.turns.every((t, i) => {
+    const before = i ? r.turns[i - 1].state.slots || {} : {};
+    return (t.ui?.groups || []).every((g) => g.slot === "confirm_last" || !before[g.slot]);
+  })],
 ];
+
+// "Is it more stiff, sore, or heavy?" = listing feeling options. Two+ feeling words in one question with "or".
+const FEEL_WORDS = /\b(stiff|sore|heavy|tight|achy|restricted|tired|tense|painful)\b/gi;
+function listsFeelings(text) {
+  return (text || "").split(/(?<=\?)/).some((q) => q.trim().endsWith("?") && /\bor\b/i.test(q) && new Set((q.match(FEEL_WORDS) || []).map((w) => w.toLowerCase())).size >= 2);
+}
 
 export async function runCase(c) {
   const ctx = c.ctx || { history: [], profile: null };
@@ -176,12 +384,23 @@ export async function runCase(c) {
     }
   }
 
-  for (const step of c.steps) {
-    if (state.status !== "active") break;
+  const turns = []; // state, buttons and reply after each step
+  const stepResults = []; // per-turn expectations
+  for (const [n, step] of c.steps.entries()) {
+    const turnNo = n + 1;
+    if (state.status !== "active") {
+      if (step.expect) stepResults.push({ name: `Turn ${turnNo}: reached (conversation ended early: ${state.status})`, pass: false });
+      break;
+    }
     let msg;
     if (step.say) msg = { role: "user", text: step.say };
     else {
-      if (!state.ui) break; // nothing to tap: the agent didn't offer buttons
+      const shown = (state.ui?.groups || []).map((g) => g.slot);
+      const missing = Object.keys(step.tap).filter((k) => !shown.includes(k));
+      if (missing.length) {
+        stepResults.push({ name: `Turn ${turnNo}: buttons for ${missing.join(" + ")} were shown`, pass: false });
+        break; // can't tap a button the agent didn't offer
+      }
       const applied = applyPicks(state, state.ui, step.tap, ctx, chatLanguage());
       state = applied.state;
       msg = { role: "user", text: applied.text, tapped: true };
@@ -192,10 +411,16 @@ export async function runCase(c) {
     messages = [...messages, { role: "assistant", text: out.reply }];
     replies.push(out.reply);
     if (state.ui) uis.push(state.ui);
+    turns.push({ state, ui: state.ui, reply: out.reply });
+    if (step.expect) {
+      for (const [k, v] of Object.entries(step.expect)) {
+        stepResults.push({ name: `Turn ${turnNo}: saved ${k} = ${show(v)}`, pass: slotMatches(state.slots, k, v) });
+      }
+    }
   }
 
-  const r = { transcript: messages, state, uis, replies };
-  const results = [...c.checks, ...GLOBAL_CHECKS].map(([name, fn]) => {
+  const r = { transcript: messages, state, uis, replies, turns };
+  const results = [...stepResults, ...[...c.checks, ...GLOBAL_CHECKS].map(([name, fn]) => {
     let pass = false;
     try {
       pass = !!fn(r);
@@ -203,7 +428,7 @@ export async function runCase(c) {
       pass = false;
     }
     return { name, pass };
-  });
+  })];
   return {
     id: c.id,
     pass: results.every((x) => x.pass),
