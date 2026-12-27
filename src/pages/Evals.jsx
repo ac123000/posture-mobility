@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronDown, Loader2, Play, X } from "lucide-react";
 import Shell, { Eyebrow } from "@/components/brand/Shell";
-import { CASES, GROUPS, runCase } from "@/lib/coach/evals";
+import { CASES, GROUPS, runCase, userLine } from "@/lib/coach/evals";
 import { cn } from "@/lib/utils";
 
 const GROUP_LABEL = Object.fromEntries(GROUPS.map((g) => [g.key, g.label]));
@@ -40,7 +40,7 @@ export default function Evals() {
           const isOpen = open === c.id;
           return (
             <li key={c.id} className="rounded-2xl border border-brand-ink/10 bg-brand-paper">
-              <button type="button" onClick={() => setOpen(isOpen ? null : c.id)} className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left" aria-expanded={isOpen}>
+              <button type="button" onClick={() => setOpen(isOpen ? null : c.id)} className="flex w-full items-start gap-2.5 px-3.5 py-3 text-left" aria-expanded={isOpen}>
                 <span
                   className={cn(
                     "grid h-6 w-6 shrink-0 place-items-center rounded-full",
@@ -51,6 +51,7 @@ export default function Evals() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-bold">{c.title}</span>
+                  <span className="mt-0.5 block text-[12px] leading-snug text-brand-slate">{userLine(c)}</span>
                 </span>
                 <span className="shrink-0 rounded-md bg-brand-ink/5 px-1.5 py-0.5 text-[10.5px] font-semibold text-brand-slate">{GROUP_LABEL[c.group]}</span>
                 {r?.ms != null && <span className="text-[11px] text-brand-slate">{(r.ms / 1000).toFixed(1)}s</span>}
