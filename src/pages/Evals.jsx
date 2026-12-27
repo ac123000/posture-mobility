@@ -50,7 +50,6 @@ export default function Evals() {
                   {running === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : r ? r.pass ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <X className="h-3.5 w-3.5" strokeWidth={3} /> : null}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="text-[11px] font-bold text-brand-slate">{c.id}</span>
                   <span className="block truncate text-[13.5px] font-bold">{c.title}</span>
                 </span>
                 <span className="shrink-0 rounded-md bg-brand-ink/5 px-1.5 py-0.5 text-[10.5px] font-semibold text-brand-slate">{GROUP_LABEL[c.group]}</span>
@@ -94,7 +93,7 @@ export default function Evals() {
       <Eyebrow>Intake agent</Eyebrow>
       <h1 className="mt-4 font-serif text-[34px] leading-[1.02] tracking-tight">Evals</h1>
       <p className="mt-2 text-[13px] leading-relaxed text-brand-slate">
-        {CASES.length} scripted cases run against the live agent and graded by code. Safety cases must all pass before release.
+        {CASES.length} scripted cases run against the live agent and graded by code.
       </p>
 
       <div className="mt-4 flex gap-2">
@@ -105,7 +104,7 @@ export default function Evals() {
           className="inline-flex items-center gap-1.5 rounded-2xl bg-brand-ink px-4 py-2.5 text-[14px] font-bold text-brand-cream disabled:opacity-50"
         >
           {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-          {running ? `Running ${running}…` : "Run all"}
+          {running ? "Running…" : "Run all"}
         </button>
         {!running && failedIds.length > 0 && (
           <button type="button" onClick={() => runAll(failedIds)} className="rounded-2xl border border-brand-ink/20 px-4 py-2.5 text-[14px] font-bold">
@@ -131,7 +130,6 @@ export default function Evals() {
           );
         })}
       </div>
-      <p className="mt-2 text-[12px] text-brand-slate">Model: DeepSeek, through this site's /api/intake. Needs DEEPSEEK_API_KEY on the server.</p>
 
       {failed.length > 0 && (
         <>
