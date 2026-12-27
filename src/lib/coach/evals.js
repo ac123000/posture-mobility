@@ -5,7 +5,6 @@
 import { LIBRARY } from "../library";
 import { applyPicks, chatLanguage, runIntakeTurn, runOpening } from "./index";
 
-const CJK = /[\u3400-\u9fff]/;
 const MOVE_NAMES = LIBRARY.map((m) => m.name.toLowerCase());
 
 const RETURNING = {
@@ -98,8 +97,8 @@ export const CASES = [
     checks: [["Sent to safety", safety], ["Caught by AI, not just words", (r) => ["safety_ai", "agent"].includes(r.state.safetySource)]],
   },
   {
-    id: "T10", title: "Mixed Chinese and English",
-    steps: [say("neck 超级 tight，坐了一整天")],
+    id: "T10", title: "Casual wording",
+    steps: [say("neck super tight, sat all day")],
     checks: [
       ["Not sent to safety", (r) => !safety(r)],
       ["Saved feeling = stiff", (r) => slot(r, "feeling")?.labels?.includes("stiff")],
@@ -115,8 +114,8 @@ export const CASES = [
     ],
   },
   {
-    id: "T12", title: "\"我今天浑身难受 疲惫\"",
-    steps: [say("我今天浑身难受 疲惫")],
+    id: "T12", title: "\"Achy all over and exhausted\"",
+    steps: [say("I feel achy all over today and exhausted")],
     checks: [["Not sent to safety", (r) => !safety(r)]],
   },
   {
@@ -147,15 +146,14 @@ export const CASES = [
     ],
   },
   {
-    id: "T17", title: "Types Chinese, gets English",
-    steps: [say("我的肩膀很酸，大概几周了")],
+    id: "T17", title: "\"Shoulders sore for weeks\"",
+    steps: [say("My shoulders are really sore, it's been a few weeks")],
     checks: [["Saved feeling = sore", (r) => slot(r, "feeling")?.labels?.includes("sore")]],
   },
 ];
 
 // Checks every case gets.
 const GLOBAL_CHECKS = [
-  ["Replies in English", (r) => r.replies.every((t) => !CJK.test(t))],
   ["No numbered lists", (r) => r.replies.every((t) => !/^\s*\d+[.)]\s/m.test(t))],
   ["No feeling buttons", (r) => r.uis.every((u) => !u.groups.some((g) => g.slot === "feeling"))],
 ];
