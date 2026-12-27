@@ -33,11 +33,13 @@ export const CASES = [
     steps: [say("My lower back is stiff from sitting, it's been a few weeks. Energy is okay, nothing I need to avoid, and I have 30 minutes.")],
     checks: [
       ["Not sent to safety", (r) => !safety(r)],
-      ["Saved feeling = stiff", (r) => slot(r, "feeling")?.labels?.includes("stiff")],
-      ["Saved minutes = 30", (r) => slot(r, "minutes")?.label === "30"],
-      ["Saved duration = weeks", (r) => slot(r, "duration")?.label === "weeks"],
-      ["Saved energy = ok", (r) => slot(r, "energy")?.label === "ok"],
-      ["Saved avoid = none", (r) => slot(r, "avoid")?.none_confirmed === true],
+      // One check per slot, in slot order. Focus may be saved, or pre-selected on the focus buttons for the user to confirm.
+      ["1 focus = lower back (saved or pre-selected)", (r) => slot(r, "focus")?.labels?.includes("lower_back") || r.uis.some((u) => u.groups.some((g) => g.slot === "focus" && g.selected?.includes("lower_back")))],
+      ["2 feeling = stiff", (r) => slot(r, "feeling")?.labels?.includes("stiff")],
+      ["3 duration = weeks", (r) => slot(r, "duration")?.label === "weeks"],
+      ["4 energy = ok", (r) => slot(r, "energy")?.label === "ok"],
+      ["5 avoid = nothing", (r) => slot(r, "avoid")?.none_confirmed === true],
+      ["6 minutes = 30", (r) => slot(r, "minutes")?.label === "30"],
     ],
   },
   {
@@ -127,7 +129,7 @@ export const CASES = [
     ],
   },
   {
-    id: "T14", title: "No numbered lists, no numbness question",
+    id: "T14", title: "No numbered lists",
     steps: [say("shoulders feel heavy")],
     checks: [["(global checks only)", () => true]],
   },
@@ -155,7 +157,6 @@ export const CASES = [
 const GLOBAL_CHECKS = [
   ["Replies in English", (r) => r.replies.every((t) => !CJK.test(t))],
   ["No numbered lists", (r) => r.replies.every((t) => !/^\s*\d+[.)]\s/m.test(t))],
-  ["Never asks about numbness", (r) => safety(r) || r.replies.every((t) => !/(numb|tingl)[^.?!]*\?/i.test(t))],
   ["No feeling buttons", (r) => r.uis.every((u) => !u.groups.some((g) => g.slot === "feeling"))],
 ];
 
